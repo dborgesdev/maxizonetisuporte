@@ -25,7 +25,10 @@ for (const name of readdirSync(pluginDir).filter(file => file.endsWith('.php')))
 }
 const qa = process.env.FABRICA_QA_DIR
 if (!qa) throw new Error('Defina FABRICA_QA_DIR para a auditoria obrigatória do artefato.')
-execFileSync(process.execPath, [resolve(qa, 'dist/cli.js'), 'audit', '--project', process.cwd(), '--static-dir', 'dist', '--spa', '--config', 'qa.config.json', '--profile', 'release', '--production'], { stdio: 'inherit' })
+const audit = [resolve(qa, 'dist/cli.js'), 'audit', '--project', process.cwd(), '--static-dir', 'dist', '--spa', '--config', 'qa.config.json']
+execFileSync(process.execPath, [...audit, '--profile', 'release', '--production', '--route', '/', '--route', '/biblioteca'], { stdio: 'inherit' })
+// A versão de avaliação da política tem noindex intencional.
+execFileSync(process.execPath, [...audit, '--profile', 'completo', '--route', '/politica-de-privacidade'], { stdio: 'inherit' })
 const { name: project, version } = JSON.parse(readFileSync('package.json'))
 const output = resolve('release', version + '-' + sha.slice(0, 12))
 mkdirSync(resolve('release'), { recursive: true })
