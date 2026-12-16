@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /app/
+Allow: /app/wp-json/maxizoneti/v1/catalog
+Allow: /app/index.php?rest_route=%2Fmaxizoneti%2Fv1%2Fcatalog
+Allow: /app/wp-content/uploads/
+Sitemap: https://maxizonetisuporte.com.br/sitemap.xml

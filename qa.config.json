@@ -1,0 +1,22 @@
+{
+  "routes": [
+    "/",
+    "/biblioteca",
+    "/politica-de-privacidade"
+  ],
+  "requirements": {
+    "tailwind": true,
+    "credit": true,
+    "whatsapp": false
+  },
+  "credit": {
+    "text": "Desenvolvido por Douglas Borges - Smart Local",
+    "url": "https://smartlocal.com.br/"
+  },
+  "blueprints": {
+    "/@1440x900": "docs/visual-blueprint/references/01-home-desktop.png",
+    "/biblioteca@1440x900": "docs/visual-blueprint/references/02-biblioteca-desktop.png",
+    "/@375x812": "docs/visual-blueprint/references/04-mobile-home-composicao.png",
+    "/biblioteca@375x812": "docs/visual-blueprint/references/05-mobile-biblioteca-composicao.png"
+  }
+}
