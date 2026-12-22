@@ -32,6 +32,10 @@ Título “Antes de baixar”; “Para acessar o download, informe rapidamente s
 ### Política de Privacidade `/politica-de-privacidade`
 Página textual no layout comum; elaborar conteúdo factual antes de publicação: controlador Maxizoneti, contato, nome/e-mail/data/hora/material, finalidade de registro, base legal a validar com responsável, retenção a definir proporcionalmente, acesso restrito, direitos e canal de solicitação, YouTube/terceiros, cookies realmente usados. Não inventar prazo, política de compartilhamento ou base legal já validada. Termos de uso no mockup são ilustrativos; incluir link somente se documento real aprovado, não criar link vazio. Página 404 com retorno à biblioteca e home.
 
+## Gestão de classificações no WordPress
+
+Ao excluir uma ou mais classificações com vínculos, o painel mostra uma única confirmação com o total de materiais afetados e o destino da reclassificação. Especialidades transferem seus materiais para Outros, que é criada quando necessário e protegida de exclusão. Excluir um fabricante remove seus vínculos e exclui os modelos correspondentes. Excluir só um modelo preserva o fabricante. A regra cobre todos os estados do material, incluindo a lixeira, e preserva os materiais, os arquivos e os registros de download.
+
 ## SEO
 Titles: “Maxizoneti Suporte Técnico | Biblioteca de manuais e esquemas”; “Biblioteca técnica | Maxizoneti Suporte”; material: título real + “ | Maxizoneti Suporte”; política: “Política de Privacidade | Maxizoneti Suporte”. Descrições únicas com dados reais; canonical HTTPS sem www conforme URL informada; parâmetros de filtro não gerar páginas duplicadas indexáveis, canonical biblioteca; sitemap com rotas públicas válidas e materiais publicados se implementável sem duplicação. Não indexar wp-admin, login, backend e registros; não bloquear API necessária à renderização. Metadados OG, favicon original, JSON-LD Organization/WebSite factual; não inventar ratings ou contagens. SPA: garantir metadados por rota e avaliar prerender estático de rotas estáveis, sem inventar SSR; documentar limites de indexação dinâmica.
 
