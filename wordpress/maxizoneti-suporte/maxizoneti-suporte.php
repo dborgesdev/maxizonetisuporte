@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Maxizoneti Suporte Técnico
  * Description: Catálogo técnico e registros de solicitações de download.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires PHP: 7.4
  */
 namespace Maxizoneti\Support;

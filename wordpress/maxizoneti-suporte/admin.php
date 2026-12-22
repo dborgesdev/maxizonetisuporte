@@ -5,12 +5,13 @@ defined('ABSPATH') || exit;
 
 add_action('add_meta_boxes_' . POST_TYPE, function () {
     add_meta_box('mx_details', 'Dados do material', __NAMESPACE__ . '\\material_box', POST_TYPE, 'normal', 'high');
+    add_meta_box('mx_featured', 'Imagem destacada', __NAMESPACE__ . '\\featured_box', POST_TYPE, 'side');
 });
 add_action('admin_enqueue_scripts', function () {
     $screen = get_current_screen();
     if ($screen && ($screen->post_type === POST_TYPE || in_array($screen->taxonomy, [CATEGORY, MAKER, MODEL], true))) {
         wp_enqueue_media();
-        wp_enqueue_script('mx-admin', plugins_url('admin.js', __FILE__), ['jquery'], '1.0.0', true);
+        wp_enqueue_script('mx-admin', plugins_url('admin.js', __FILE__), ['jquery'], (string) filemtime(__DIR__ . '/admin.js'), true);
     }
 });
 
@@ -36,7 +37,14 @@ function material_box($post) {
     foreach (['mx_category' => [CATEGORY, 'Especialidade', 'Selecione'], 'mx_maker' => [MAKER, 'Fabricante', 'Não se aplica'], 'mx_model' => [MODEL, 'Modelo', 'Não se aplica']] as $key => [$taxonomy, $label, $placeholder]) {
         printf('<p><label for="%s">%s</label><br>', esc_attr($key), esc_html($label));
         term_select($key, $taxonomy, first_term_id($post->ID, $taxonomy), $placeholder, $taxonomy === CATEGORY);
-        echo '</p>';
+        printf(' <button type="button" class="button mx-quick-toggle" aria-label="%1$s" aria-controls="%2$s-quick" aria-expanded="false">+ Adicionar</button></p>',
+            esc_attr('Adicionar ' . strtolower($label)), esc_attr($key));
+        printf('<div id="%1$s-quick" class="mx-quick-term" data-taxonomy="%2$s" data-select="%1$s" hidden>
+            <label for="%1$s-quick-name">%3$s</label><br><input id="%1$s-quick-name" type="text" maxlength="200" class="regular-text">
+            <button type="button" class="button button-secondary mx-quick-save">Cadastrar</button>
+            <button type="button" class="button-link mx-quick-cancel">Cancelar</button>
+            </div>', esc_attr($key), esc_attr($taxonomy), esc_html('Nome da classificação — ' . $label));
+        printf('<p id="%s-feedback" role="status" aria-live="polite"></p>', esc_attr($key));
     }
     echo '<p><label for="mx_type">Tipo de material</label><br><select name="mx_type" id="mx_type" required><option value="">Selecione</option>';
     foreach (['pdf' => 'PDF', 'image' => 'Imagem (JPEG ou PNG)', 'video' => 'Vídeo (YouTube)'] as $type => $label) {
@@ -46,6 +54,62 @@ function material_box($post) {
     media_field('mx_file', $meta('mx_file'), '', 'ID do arquivo');
     echo '</p><p id="mx_youtube_row"><label for="mx_youtube">URL do YouTube</label><br><input type="url" id="mx_youtube" name="mx_youtube" class="large-text" value="' . esc_attr($meta('mx_youtube')) . '"></p>';
 }
+
+function featured_box($post) {
+    $id = (int) get_post_thumbnail_id($post);
+    $preview = $id ? wp_get_attachment_image($id, 'medium', false, ['style' => 'max-width:100%;height:auto', 'alt' => '']) : '';
+    echo '<p>Imagem opcional para personalizar a apresentação deste material na biblioteca técnica. Caso não seja selecionada, será utilizado o ícone padrão.</p>';
+    printf('<input type="hidden" id="mx_featured_image" name="mx_featured_image" value="%d"><div id="mx_featured_preview">%s</div>',
+        $id, $preview); // HTML gerado internamente pelo WordPress.
+    printf('<p><button type="button" class="button" id="mx_featured_pick">%s</button> <button type="button" class="button-link-delete" id="mx_featured_remove"%s>Remover imagem</button></p>',
+        $id ? 'Substituir imagem' : 'Selecionar imagem', $id ? '' : ' hidden');
+    echo '<p id="mx_featured_status" role="status" aria-live="polite"></p>';
+}
+
+add_action('wp_ajax_mx_create_classification', function () {
+    if (!admin_allowed('mx_save_material', 'nonce')) {
+        wp_send_json_error(['message' => 'Ação não autorizada. Reabra o material e tente novamente.'], 403);
+    }
+    $taxonomy = posted('taxonomy');
+    if (!in_array($taxonomy, [CATEGORY, MAKER, MODEL], true)) {
+        wp_send_json_error(['message' => 'Classificação inválida.'], 400);
+    }
+    if (!classification_editor_lock()) {
+        wp_send_json_error(['message' => 'Uma reclassificação está em andamento. Tente novamente.'], 409);
+    }
+    $name = sanitize_text_field(posted('name'));
+    if (!preg_match('/^.{1,200}$/us', $name)) {
+        wp_send_json_error(['message' => 'Informe um nome de até 200 caracteres.'], 400);
+    }
+    $maker = absint(posted('manufacturer'));
+    if ($taxonomy === MODEL && (!$maker || !term_exists($maker, MAKER))) {
+        wp_send_json_error(['message' => 'Selecione o fabricante antes de cadastrar o modelo.'], 400);
+    }
+    if (get_term_by('name', $name, $taxonomy) || get_term_by('slug', sanitize_title($name), $taxonomy)) {
+        wp_send_json_error(['message' => 'Já existe uma classificação com esse nome. Selecione-a na lista.'], 409);
+    }
+    $created = wp_insert_term($name, $taxonomy);
+    if (is_wp_error($created)) {
+        $duplicate = $created->get_error_code() === 'term_exists';
+        wp_send_json_error(['message' => $duplicate ? 'Já existe uma classificação com esse nome.' : 'Não foi possível cadastrar a classificação.'], $duplicate ? 409 : 500);
+    }
+    $id = (int) $created['term_id'];
+    $link = $taxonomy === MODEL ? add_term_meta($id, 'mx_maker', $maker, true) : true;
+    if (!$link || is_wp_error($link)) {
+        $linked_maker = (int) get_term_meta($id, 'mx_maker', true);
+        if (!$linked_maker) {
+            wp_delete_term($id, $taxonomy);
+        }
+        if ($linked_maker !== $maker) {
+            wp_send_json_error(['message' => 'Não foi possível vincular o modelo ao fabricante informado.'], 409);
+        }
+    }
+    wp_send_json_success([
+        'id' => $id,
+        'name' => public_text(get_term($id, $taxonomy)->name),
+        'manufacturerId' => $taxonomy === MODEL ? $maker : null,
+    ], 201);
+});
 
 function require_material($material, $condition) {
     if (!$condition) {
@@ -77,6 +141,7 @@ add_filter('wp_insert_post_data', function ($data, $postarr) {
         return $data;
     }
     require_material('Ação não autorizada.', admin_allowed('mx_save_material', 'mx_material_nonce'));
+    require_material('Uma reclassificação está em andamento. Tente salvar novamente.', classification_editor_lock());
     $category = absint(posted('mx_category'));
     $maker = absint(posted('mx_maker'));
     $model = absint(posted('mx_model'));
@@ -86,6 +151,11 @@ add_filter('wp_insert_post_data', function ($data, $postarr) {
     require_material('O modelo deve pertencer ao fabricante selecionado.',
         !$model || ($maker && term_exists($model, MODEL) && (int) get_term_meta($model, 'mx_maker', true) === $maker));
     require_material('Selecione PDF, imagem ou vídeo.', in_array($type, ['pdf', 'image', 'video'], true));
+    if (isset($_POST['mx_featured_image'])) {
+        $featured = absint(posted('mx_featured_image'));
+        require_material('Selecione um anexo de imagem válido para a imagem destacada.',
+            !$featured || featured_image($featured));
+    }
     if ($type === 'video') {
         require_material('Informe uma URL válida do YouTube.', youtube(posted('mx_youtube')));
     } else {
@@ -133,6 +203,14 @@ add_action('save_post_' . POST_TYPE, function ($post_id) {
     $type = posted('mx_type');
     update_post_meta($post_id, 'mx_type', $type);
     update_post_meta($post_id, 'mx_description', wp_slash(sanitize_textarea_field(posted('mx_description'))));
+    if (isset($_POST['mx_featured_image'])) {
+        $featured = absint(posted('mx_featured_image'));
+        if ($featured) {
+            set_post_thumbnail($post_id, $featured);
+        } else {
+            delete_post_thumbnail($post_id);
+        }
+    }
     if ($type === 'video') {
         $video = youtube(posted('mx_youtube'));
         update_post_meta($post_id, 'mx_youtube', $video['url']);
@@ -172,6 +250,7 @@ function validate_classification($taxonomy, $id = 0) {
         return;
     }
     require_material('Ação não autorizada.', admin_allowed('mx_classification', 'mx_term_nonce'));
+    require_material('Uma reclassificação está em andamento. Tente salvar novamente.', classification_editor_lock());
     if ($taxonomy === CATEGORY) {
         $image = absint(posted('mx_term_image'));
         require_material('Selecione uma imagem JPEG ou PNG.', !$image || file_info($image, 'image'));
@@ -211,20 +290,119 @@ function save_classification($id, $tt_id, $taxonomy) {
 }
 
 function classification_in_use($id, $taxonomy) {
-    $objects = get_objects_in_term($id, $taxonomy);
-    return !is_wp_error($objects) && !empty($objects);
+    global $wpdb;
+    // A contagem nativa inclui publicados. Aqui também protegemos vínculos recuperáveis.
+    $linked = $wpdb->get_var($wpdb->prepare(
+        "SELECT 1 FROM {$wpdb->term_taxonomy} AS tt
+         INNER JOIN {$wpdb->term_relationships} AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+         INNER JOIN {$wpdb->posts} AS p ON p.ID = tr.object_id
+         WHERE tt.term_id = %d AND tt.taxonomy = %s AND p.post_type = %s LIMIT 1",
+        $id, $taxonomy, POST_TYPE
+    ));
+    return (bool) $linked || $wpdb->last_error !== '';
 }
 
-// O WordPress dispara pre_delete_term como ação antes da mutação.
+function classification_deletion_block($term, $taxonomy) {
+    if ($taxonomy === CATEGORY && (int) (default_classification_category()->term_id ?? 0) === (int) $term) {
+        return 'Outros é a especialidade padrão que recebe materiais reclassificados e deve ser preservada.';
+    }
+    if (classification_in_use($term, $taxonomy)) {
+        return 'Esta classificação tem materiais vinculados. Use Excluir na listagem e confirme a reclassificação.';
+    }
+    if ($taxonomy === MAKER && get_terms([
+        'taxonomy' => MODEL, 'hide_empty' => false, 'fields' => 'ids', 'number' => 1, 'cache_results' => false,
+        'meta_key' => 'mx_maker', 'meta_value' => (int) $term,
+    ])) {
+        return 'Este fabricante tem modelos vinculados. Use Excluir na listagem e confirme a reclassificação.';
+    }
+    return '';
+}
+
 add_action('pre_delete_term', function ($term, $taxonomy) {
-    if (in_array($taxonomy, [CATEGORY, MAKER, MODEL], true)) {
-        require_material('Reclassifique os materiais antes de excluir este termo.', !classification_in_use($term, $taxonomy));
+    if (!in_array($taxonomy, [CATEGORY, MAKER, MODEL], true)) {
+        return;
     }
-    if ($taxonomy === MAKER) {
-        foreach (terms(MODEL) as $model) {
-            require_material('Remova ou reatribua os modelos antes de excluir este fabricante.', $model['manufacturerId'] !== (int) $term);
-        }
+    $message = classification_deletion_block($term, $taxonomy);
+    if (!$message) {
+        return;
     }
+    if (wp_doing_ajax() && posted('action') === 'delete-tag') {
+        // O JavaScript nativo só restaura a linha no callback de sucesso HTTP.
+        wp_send_json_error(['mxClassificationDeletion' => $message]);
+    }
+    wp_die(esc_html($message), 'Exclusão bloqueada', ['response' => 409, 'back_link' => true]);
 }, 10, 2);
 
+foreach ([CATEGORY, MAKER, MODEL] as $taxonomy) {
+    add_filter($taxonomy . '_row_actions', function ($actions, $term) use ($taxonomy) {
+        if (!isset($actions['delete']) || !classification_deletion_block($term->term_id, $taxonomy)) {
+            return $actions;
+        }
+        $actions['delete'] = sprintf('<a href="%s">Excluir</a>', esc_url(classification_confirmation_url($taxonomy, [$term->term_id])));
+        return $actions;
+    }, 10, 2);
+    add_filter('bulk_actions-edit-' . $taxonomy, function ($actions) {
+        if (isset($actions['delete'])) {
+            $actions['mx_delete_classifications'] = $actions['delete'];
+            unset($actions['delete']);
+        }
+        return $actions;
+    });
+    add_filter('handle_bulk_actions-edit-' . $taxonomy, function ($location, $action, $ids) use ($taxonomy) {
+        if ($action !== 'mx_delete_classifications') {
+            return $location;
+        }
+        try {
+            $plan = classification_delete_plan($taxonomy, $ids);
+        } catch (\RuntimeException $error) {
+            wp_die(esc_html($error->getMessage()), 'Exclusão não concluída', ['response' => 409, 'back_link' => true]);
+        }
+        if ($plan['materials'] || $plan['models']) {
+            return classification_confirmation_url($taxonomy, $plan['ids']);
+        }
+        $result = ['mx_deleted' => 0, 'mx_protected' => $plan['protected'], 'mx_blocked' => 0, 'mx_failed' => 0];
+        foreach (array_keys($plan['names']) as $id) {
+            if (!$id || !current_user_can('delete_term', $id) || !term_exists($id, $taxonomy)) {
+                $result['mx_failed']++;
+            } elseif (classification_deletion_block($id, $taxonomy)) {
+                $result['mx_blocked']++;
+            } elseif (wp_delete_term($id, $taxonomy) === true) {
+                $result['mx_deleted']++;
+            } else {
+                $result['mx_failed']++;
+            }
+        }
+        return classification_list_url($taxonomy, $result);
+    }, 10, 3);
+}
+
+add_action('admin_notices', function () {
+    $screen = get_current_screen();
+    if (!$screen || !in_array($screen->taxonomy, [CATEGORY, MAKER, MODEL], true)) {
+        return;
+    }
+    $deleted = absint($_GET['mx_deleted'] ?? 0);
+    $reclassified = absint($_GET['mx_reclassified'] ?? 0);
+    $protected = absint($_GET['mx_protected'] ?? 0);
+    $blocked = absint($_GET['mx_blocked'] ?? 0);
+    $failed = absint($_GET['mx_failed'] ?? 0);
+    if ($deleted) {
+        printf('<div class="notice notice-success"><p>Classificações excluídas: %d. Materiais reclassificados: %d.</p></div>', $deleted, $reclassified);
+    }
+    if ($protected) {
+        echo '<div class="notice notice-warning"><p>Outros foi preservada por ser a especialidade padrão para materiais reclassificados.</p></div>';
+    }
+    if ($blocked) {
+        $message = 'Reclassifique os materiais vinculados, incluindo rascunhos e itens na lixeira.';
+        if ($screen->taxonomy === MAKER) {
+            $message .= ' Reatribua também os modelos vinculados.';
+        }
+        printf('<div class="notice notice-warning"><p>Classificações preservadas por terem vínculos: %d. %s</p></div>', $blocked, esc_html($message));
+    }
+    if ($failed) {
+        printf('<div class="notice notice-error"><p>Classificações que não puderam ser excluídas: %d.</p></div>', $failed);
+    }
+});
+
 require_once __DIR__ . '/admin-pages.php';
+require_once __DIR__ . '/classification-delete.php';

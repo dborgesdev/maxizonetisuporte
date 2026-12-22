@@ -15,6 +15,7 @@ export type Material = {
   model: Model | null
   file: { url: string; mime: string; size: number; width?: number; height?: number; alt?: string; thumbnail?: string; srcset?: string } | null
   youtube: { id: string; url: string; isShort: boolean } | null
+  featuredImage?: { url: string; width: number; height: number; srcset?: string } | null
 }
 export type Catalog = { categories: Category[]; manufacturers: Term[]; models: Model[]; materials: Material[]; pages: number }
 export const types = { pdf: 'PDF', image: 'Imagem', video: 'Vídeo (YouTube)' }

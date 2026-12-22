@@ -87,6 +87,24 @@ function file_info($id, $type) {
     return $info;
 }
 
+function featured_image($id) {
+    if (!$id || get_post_type($id) !== 'attachment'
+        || !in_array(get_post_mime_type($id), ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'], true)
+        || !wp_attachment_is_image($id)) {
+        return null;
+    }
+    $image = wp_get_attachment_image_src($id, 'medium_large');
+    if (!$image || !$image[1] || !$image[2] || !in_array(wp_parse_url($image[0], PHP_URL_SCHEME), ['http', 'https'], true)) {
+        return null;
+    }
+    $result = ['url' => $image[0], 'width' => $image[1], 'height' => $image[2]];
+    $srcset = wp_get_attachment_image_srcset($id, 'medium_large');
+    if ($srcset) {
+        $result['srcset'] = $srcset;
+    }
+    return $result;
+}
+
 function catalog(\WP_REST_Request $request) {
     $page = max(1, (int) $request['page']);
     $categories = terms(CATEGORY);
@@ -99,9 +117,12 @@ function catalog(\WP_REST_Request $request) {
         'post_type' => POST_TYPE, 'post_status' => 'publish', 'has_password' => false,
         'posts_per_page' => 100, 'paged' => $page, 'orderby' => 'ID', 'order' => 'ASC',
     ]);
-    $attachment_ids = array_filter(array_map(function ($post) {
-        return (int) get_post_meta($post->ID, 'mx_file', true);
-    }, $query->posts));
+    $attachment_ids = [];
+    foreach ($query->posts as $post) {
+        $attachment_ids[] = (int) get_post_meta($post->ID, 'mx_file', true);
+        $attachment_ids[] = (int) get_post_thumbnail_id($post);
+    }
+    $attachment_ids = array_filter($attachment_ids);
     if ($attachment_ids) {
         _prime_post_caches(array_values(array_unique($attachment_ids)), false, true);
     }
@@ -128,6 +149,7 @@ function catalog(\WP_REST_Request $request) {
             'type' => $type, 'publishedAt' => get_post_time(DATE_ATOM, true, $post),
             'order' => (int) $post->menu_order, 'category' => $category,
             'manufacturer' => $manufacturer, 'model' => $model, 'file' => $file, 'youtube' => $video,
+            'featuredImage' => featured_image((int) get_post_thumbnail_id($post)),
         ];
     }
     return rest_ensure_response(compact('categories', 'manufacturers', 'models', 'materials') + ['pages' => (int) $query->max_num_pages]);
